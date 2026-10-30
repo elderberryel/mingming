@@ -307,8 +307,21 @@ async function batchTranslate(texts){
 }
 
 const SKIP_TAGS=/^(script|style|code|pre|svg|math|noscript|iframe|canvas|video|audio|img|br|hr|input|select|option|textarea)$/i;
-const SKIP_CLASS=/translate-ui|notranslate|katex|mathjax/i;
-function shouldSkip(node){if(!node)return true;if(node.nodeType===Node.ELEMENT_NODE){if(SKIP_TAGS.test(node.tagName))return true;if(SKIP_CLASS.test(node.className))return true;if(node.isContentEditable)return true;if(node.dataset&&node.dataset.translated)return true;if(node.classList&&node.classList.contains('tu-bi'))return true}return false}
+const SKIP_CLASS=/translate-ui|notranslate|katex|mathjax|tu-btn|tu-panel|tu-bi|tu-status|tu-modes|tu-row|tu-ai-config/i;
+function shouldSkip(node){
+  if(!node)return true;
+  if(node.nodeType===Node.ELEMENT_NODE){
+    // 关键：只要祖先里有自己的 UI 就跳过（覆盖面板、按钮、状态栏、API 输入框等）
+    if(node.closest&&node.closest('.translate-ui,[translate="no"],.notranslate,#tuPanel,#tuBtn'))return true;
+    if(SKIP_TAGS.test(node.tagName))return true;
+    const cls=typeof node.className==='string'?node.className:(node.getAttribute?node.getAttribute('class')||'':'');
+    if(SKIP_CLASS.test(cls))return true;
+    if(node.isContentEditable)return true;
+    if(node.dataset&&node.dataset.translated)return true;
+    if(node.classList&&node.classList.contains('tu-bi'))return true;
+  }
+  return false;
+}
 const SCRIPT_PATTERNS={latin:/^[\p{Script=Latin}\s\d\p{P}\p{S}]+$/u,cyrillic:/^[\p{Script=Cyrillic}\s\d\p{P}\p{S}]+$/u,arabic:/^[\p{Script=Arabic}\s\d\p{P}\p{S}]+$/u,greek:/^[\p{Script=Greek}\s\d\p{P}\p{S}]+$/u,hebrew:/^[\p{Script=Hebrew}\s\d\p{P}\p{S}]+$/u,devanagari:/^[\p{Script=Devanagari}\s\d\p{P}\p{S}]+$/u,thai:/^[\p{Script=Thai}\s\d\p{P}\p{S}]+$/u,lao:/^[\p{Script=Lao}\s\d\p{P}\p{S}]+$/u,khmer:/^[\p{Script=Khmer}\s\d\p{P}\p{S}]+$/u,myanmar:/^[\p{Script=Myanmar}\s\d\p{P}\p{S}]+$/u,bengali:/^[\p{Script=Bengali}\s\d\p{P}\p{S}]+$/u,tamil:/^[\p{Script=Tamil}\s\d\p{P}\p{S}]+$/u,telugu:/^[\p{Script=Telugu}\s\d\p{P}\p{S}]+$/u,kannada:/^[\p{Script=Kannada}\s\d\p{P}\p{S}]+$/u,malayalam:/^[\p{Script=Malayalam}\s\d\p{P}\p{S}]+$/u,gujarati:/^[\p{Script=Gujarati}\s\d\p{P}\p{S}]+$/u,gurmukhi:/^[\p{Script=Gurmukhi}\s\d\p{P}\p{S}]+$/u,sinhala:/^[\p{Script=Sinhala}\s\d\p{P}\p{S}]+$/u,georgian:/^[\p{Script=Georgian}\s\d\p{P}\p{S}]+$/u,armenian:/^[\p{Script=Armenian}\s\d\p{P}\p{S}]+$/u};
 const CJK_PATTERNS={zh:/^[\p{Script=Han}\s\d\p{P}\p{S}]+$/u,ja:/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\s\d\p{P}\p{S}]+$/u,ko:/^[\p{Script=Hangul}\s\d\p{P}\p{S}]+$/u};
 const LANG_SCRIPT={ru:'cyrillic',uk:'cyrillic',bg:'cyrillic',sr:'cyrillic',be:'cyrillic',mk:'cyrillic',kk:'cyrillic',ky:'cyrillic',mn:'cyrillic',tg:'cyrillic',tt:'cyrillic',el:'greek',he:'hebrew',ar:'arabic',fa:'arabic',ur:'arabic',ps:'arabic',ckb:'arabic',sd:'arabic',ug:'arabic',hi:'devanagari',mr:'devanagari',ne:'devanagari',sa:'devanagari',mai:'devanagari',bho:'devanagari',th:'thai',lo:'lao',km:'khmer',my:'myanmar',bn:'bengali',as:'bengali',ta:'tamil',te:'telugu',kn:'kannada',ml:'malayalam',gu:'gujarati',pa:'gurmukhi',si:'sinhala',ka:'georgian',hy:'armenian'};
@@ -743,8 +756,14 @@ async function processExifPre(pre){
 }
 function collectExifPres(root){const out=[];if(!root||root.nodeType!==Node.ELEMENT_NODE)return out;if(isTranslatablePre(root))out.push(root);if(root.querySelectorAll){for(const el of root.querySelectorAll('pre')){if(isTranslatablePre(el))out.push(el)}}return out}
 function collectTextNodes(root){const nodes=[];const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,{acceptNode(node){if(shouldSkip(node.parentElement))return NodeFilter.FILTER_REJECT;const text=node.textContent.trim();if(!text||text.length<2||/^\d+$/.test(text))return NodeFilter.FILTER_REJECT;if(isTargetLang(text))return NodeFilter.FILTER_REJECT;if(node._tuTranslated)return NodeFilter.FILTER_REJECT;return NodeFilter.FILTER_ACCEPT}});while(walker.nextNode())nodes.push(walker.currentNode);return nodes}
-function collectPlaceholders(root){return[...root.querySelectorAll('input[placeholder], textarea[placeholder]')].filter(el=>!el.dataset.translated&&el.placeholder.trim()&&!isTargetLang(el.placeholder))}
-function collectInputValues(root){return[...root.querySelectorAll('input[type="submit"], input[type="button"], input[type="reset"]')].filter(el=>!el.dataset.translated&&el.value&&el.value.trim()&&!isTargetLang(el.value))}
+function collectPlaceholders(root){
+  return[...root.querySelectorAll('input[placeholder], textarea[placeholder]')]
+    .filter(el=>!el.closest('.translate-ui')&&!el.dataset.translated&&el.placeholder.trim()&&!isTargetLang(el.placeholder))
+}
+function collectInputValues(root){
+  return[...root.querySelectorAll('input[type="submit"], input[type="button"], input[type="reset"]')]
+    .filter(el=>!el.closest('.translate-ui')&&!el.dataset.translated&&el.value&&el.value.trim()&&!isTargetLang(el.value))
+}
 function collectSelectOptions(root){
   if(!root) return [];
   let list;
@@ -756,6 +775,7 @@ function collectSelectOptions(root){
     list=[];
   }
   return list.filter(opt=>{
+    if(opt.closest && opt.closest('.translate-ui')) return false;
     if(opt.dataset && (opt.dataset.tuTranslated||opt.dataset.tuTranslating)) return false;
     const t=(opt.textContent||'').trim();
     if(!t||isTargetLang(t)) return false;
@@ -795,7 +815,65 @@ let processTimer=null;
 const translatedNodes=new Set();
 const translatedElements=new Set();
 function initObserver(){if(visibilityObserver)visibilityObserver.disconnect();visibilityObserver=new IntersectionObserver((entries)=>{for(const entry of entries){if(entry.isIntersecting){visibilityObserver.unobserve(entry.target);pendingQueue.push(entry.target)}}if(pendingQueue.length>0&&!processTimer){processTimer=setTimeout(processVisibleQueue,150)}},{rootMargin:'300px 0px',threshold:0})}
-async function processVisibleQueue(){processTimer=null;if(pendingQueue.length===0)return;const elements=[...pendingQueue];pendingQueue.length=0;const texts=[],metas=[];for(const el of elements){if(el.tagName==='INPUT'||el.tagName==='TEXTAREA'){if(el.dataset.translated)continue;const type=(el.type||'').toLowerCase();const isButtonInput=el.tagName==='INPUT'&&(type==='submit'||type==='button'||type==='reset');const t=isButtonInput?(el.value||'').trim():(el.placeholder||'').trim();if(t&&!isTargetLang(t)){texts.push(t);metas.push({type:isButtonInput?'val':'ph',el:el})}}else{const nodes=[];const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT,{acceptNode(node){if(shouldSkip(node.parentElement)||node._tuTranslated)return NodeFilter.FILTER_REJECT;return NodeFilter.FILTER_ACCEPT}});while(walker.nextNode())nodes.push(walker.currentNode);for(const node of nodes){const t=node.textContent.trim();if(t&&!isTargetLang(t)){texts.push(t);metas.push({type:'text',node:node})}}}}if(texts.length===0)return;const results=await batchTranslate(texts);for(let i=0;i<metas.length;i++){if(!results[i])continue;const meta=metas[i];if(meta.type==='text'){const parent=meta.node.parentElement;if(!parent||meta.node._tuTranslated)continue;if(meta.node._tuOriginalText===undefined)meta.node._tuOriginalText=meta.node.textContent;meta.node._tuTranslated=true;translatedNodes.add(meta.node);suppressMutations=true;try{if(displayMode==='bilingual'){const s=document.createElement('span');s.className='tu-bi';s.textContent=results[i];if(meta.node.nextSibling)parent.insertBefore(s,meta.node.nextSibling);else parent.appendChild(s)}else{meta.node.textContent=results[i]}}finally{suppressMutations=false}}else if(meta.type==='val'){if(meta.el.dataset.translated)continue;meta.el.dataset.originalValue=meta.el.value;meta.el.value=results[i];meta.el.dataset.translated='1';translatedElements.add(meta.el)}else{if(meta.el.dataset.translated)continue;meta.el.dataset.originalPlaceholder=meta.el.placeholder;meta.el.placeholder=results[i];meta.el.dataset.translated='1';translatedElements.add(meta.el)}}}
+async function processVisibleQueue(){
+  processTimer=null;
+  if(pendingQueue.length===0)return;
+  const elements=[...pendingQueue];
+  pendingQueue.length=0;
+  const texts=[],metas=[];
+  for(const el of elements){
+    if(el.closest && el.closest('.translate-ui')) continue;
+    if(el.tagName==='INPUT'||el.tagName==='TEXTAREA'){
+      if(el.dataset.translated)continue;
+      const type=(el.type||'').toLowerCase();
+      const isButtonInput=el.tagName==='INPUT'&&(type==='submit'||type==='button'||type==='reset');
+      const t=isButtonInput?(el.value||'').trim():(el.placeholder||'').trim();
+      if(t&&!isTargetLang(t)){texts.push(t);metas.push({type:isButtonInput?'val':'ph',el:el})}
+    }else{
+      const nodes=[];
+      const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT,{acceptNode(node){if(shouldSkip(node.parentElement)||node._tuTranslated)return NodeFilter.FILTER_REJECT;return NodeFilter.FILTER_ACCEPT}});
+      while(walker.nextNode())nodes.push(walker.currentNode);
+      for(const node of nodes){const t=node.textContent.trim();if(t&&!isTargetLang(t)){texts.push(t);metas.push({type:'text',node:node})}}
+    }
+  }
+  if(texts.length===0)return;
+  const results=await batchTranslate(texts);
+  for(let i=0;i<metas.length;i++){
+    if(!results[i])continue;
+    const meta=metas[i];
+    if(meta.type==='text'){
+      const parent=meta.node.parentElement;
+      if(!parent||meta.node._tuTranslated)continue;
+      if(meta.node._tuOriginalText===undefined)meta.node._tuOriginalText=meta.node.textContent;
+      meta.node._tuTranslated=true;
+      translatedNodes.add(meta.node);
+      suppressMutations=true;
+      try{
+        if(displayMode==='bilingual'){
+          const s=document.createElement('span');
+          s.className='tu-bi';
+          s.textContent=results[i];
+          if(meta.node.nextSibling)parent.insertBefore(s,meta.node.nextSibling);
+          else parent.appendChild(s)
+        }else{
+          meta.node.textContent=results[i]
+        }
+      }finally{suppressMutations=false}
+    }else if(meta.type==='val'){
+      if(meta.el.dataset.translated)continue;
+      meta.el.dataset.originalValue=meta.el.value;
+      meta.el.value=results[i];
+      meta.el.dataset.translated='1';
+      translatedElements.add(meta.el)
+    }else{
+      if(meta.el.dataset.translated)continue;
+      meta.el.dataset.originalPlaceholder=meta.el.placeholder;
+      meta.el.placeholder=results[i];
+      meta.el.dataset.translated='1';
+      translatedElements.add(meta.el)
+    }
+  }
+}
 function scanAndObserve(root){
   if(!visibilityObserver)initObserver();
   translateSelectOptions(root).catch(e=>console.warn('[Select]',e));
@@ -841,7 +919,7 @@ function restorePage(){
 let mutationRafId=null;
 const pendingMutationRoots=new Set();
 let mutationObserver=null;
-function initMutationObserver(){if(mutationObserver)mutationObserver.disconnect();mutationObserver=new MutationObserver((mutations)=>{if(!autoMode||suppressMutations)return;for(const m of mutations){if(m.type==='characterData'){const p=m.target.parentElement;if(p&&isTranslatablePre(p))pendingMutationRoots.add(p);continue}for(const node of m.addedNodes){if(node.nodeType===Node.ELEMENT_NODE){if(isTranslatablePre(node)||!shouldSkip(node))pendingMutationRoots.add(node)}else if(node.nodeType===Node.TEXT_NODE){const p=node.parentElement;if(p&&isTranslatablePre(p))pendingMutationRoots.add(p)}}}if(pendingMutationRoots.size>0&&!mutationRafId){mutationRafId=setTimeout(()=>{mutationRafId=null;const roots=[...pendingMutationRoots];pendingMutationRoots.clear();const pres=roots.filter(isTranslatablePre);const others=roots.filter(r=>!isTranslatablePre(r));pres.forEach(p=>{processExifPre(p).catch(e=>console.warn('[EXIF]',e))});if(others.length>5)scanAndObserve(document.body);else others.forEach(r=>scanAndObserve(r))},200)}});mutationObserver.observe(document.body,{childList:true,subtree:true,characterData:true})}
+function initMutationObserver(){if(mutationObserver)mutationObserver.disconnect();mutationObserver=new MutationObserver((mutations)=>{if(!autoMode||suppressMutations)return;for(const m of mutations){if(m.type==='characterData'){const p=m.target.parentElement;if(p&&isTranslatablePre(p))pendingMutationRoots.add(p);continue}for(const node of m.addedNodes){if(node.nodeType===Node.ELEMENT_NODE){if(node.closest&&node.closest('.translate-ui'))continue;if(isTranslatablePre(node)||!shouldSkip(node))pendingMutationRoots.add(node)}else if(node.nodeType===Node.TEXT_NODE){const p=node.parentElement;if(p&&isTranslatablePre(p))pendingMutationRoots.add(p)}}}if(pendingMutationRoots.size>0&&!mutationRafId){mutationRafId=setTimeout(()=>{mutationRafId=null;const roots=[...pendingMutationRoots];pendingMutationRoots.clear();const pres=roots.filter(isTranslatablePre);const others=roots.filter(r=>!isTranslatablePre(r));pres.forEach(p=>{processExifPre(p).catch(e=>console.warn('[EXIF]',e))});if(others.length>5)scanAndObserve(document.body);else others.forEach(r=>scanAndObserve(r))},200)}});mutationObserver.observe(document.body,{childList:true,subtree:true,characterData:true})}
 function isPageInTargetLang(){const lang=(document.documentElement.lang||'').split('-')[0].toLowerCase();const target=targetLang.split('-')[0].toLowerCase();return lang===target}
 function initWhenBodyReady(){if(document.body)init();else requestAnimationFrame(initWhenBodyReady)}
 let _initialized=false;
@@ -1004,7 +1082,8 @@ pre .tu-bi::before,pre .tu-bi::after{content:none}
 `;document.head.appendChild(styleEl)}
 
 const ui=document.createElement('div');
-ui.className='translate-ui';
+ui.className='translate-ui notranslate';
+ui.setAttribute('translate','no');
 ui.style.right=uiPos.right+'px';
 ui.style.bottom=uiPos.bottom+'px';
 
