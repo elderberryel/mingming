@@ -2679,6 +2679,7 @@ _marked:new WeakSet(),_lastApplied:new WeakMap(),_keywordCache:new WeakMap(),_ra
 _lastScan:0,_scanMinInterval:1500,
 isExcludedElement(el){
  if(!el||!el.nodeType)return false;
+if(el.closest&&el.closest('.art-video-player,.art-video,.art-layers,.art-controls,.art-settings,.art-contextmenu,.player-wrapper,.video-container,#player-viewport,#player-mount,#player-loader'))return true;
  if(el.closest&&el.closest('#header'))return true;
  if(el.id==='nav_new'||el.id==='shadow')return true;
  if(el.closest&&el.closest('#nav_new'))return true;
