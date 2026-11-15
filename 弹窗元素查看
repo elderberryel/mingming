@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         弹窗元素查看
 // @namespace    http://tampermonkey.net/
-// @version      3.0
+// @version      3.2
 // @description  弹窗元素查看
 // @author       You
 // @match        *://*/*
@@ -62,7 +62,7 @@
         style.id = 'ep-highlight-style';
         style.textContent = `
             .ep-selected-element {
-                outline: 3px solid #28a745 !important;
+                outline: 3px solid #98DD98 !important;
                 outline-offset: -1px;
                 transition: outline 0.15s ease;
             }
@@ -85,7 +85,7 @@
         const st = document.createElement('style');
         st.id = 'ep-fab-style';
         st.textContent = `
-            /* ============ 悬浮球 ============ */
+            /* ============ 悬浮球（绿色玻璃） ============ */
             .ep-fab {
                 position: fixed;
                 bottom: 80px;
@@ -100,24 +100,32 @@
                 line-height: 1;
                 box-sizing: border-box;
                 border-radius: 9999px;
-                background: rgba(255, 255, 255, 0.18);
-                border: 1px double rgba(255, 255, 255, 0.55);
-                color: rgba(17, 24, 39, 0.92);
+                background-color: rgba(30, 42, 34, .34);
+                background-image: linear-gradient(180deg,
+                    rgba(152, 221, 152, .22),
+                    rgba(152, 221, 152, .08) 55%,
+                    rgba(255, 255, 255, 0) 70%);
+                border: 1px double rgba(152, 221, 152, .38);
+                color: #fff;
                 overflow: hidden;
                 isolation: isolate;
-                backdrop-filter: blur(8px) saturate(140%);
-                -webkit-backdrop-filter: blur(8px) saturate(140%);
+                backdrop-filter: blur(9px) saturate(150%);
+                -webkit-backdrop-filter: blur(9px) saturate(150%);
                 box-shadow:
-                    inset 1.5px -1.5px 1px -1px rgba(255, 255, 255, .92),
-                    inset -1.5px 1.5px 1px -1px rgba(255, 255, 255, .9),
+                    inset 1.5px -1.5px 1px -1px rgba(255, 255, 255, .85),
+                    inset -1.5px 1.5px 1px -1px rgba(255, 255, 255, .8),
                     inset 0 0 3px rgba(15, 23, 42, .35),
-                    0 16px 32px rgba(15, 23, 42, .18);
+                    inset 0 0 12px rgba(152, 221, 152, .22),
+                    0 16px 32px rgba(15, 23, 42, .28);
                 z-index: 2147483647;
                 cursor: pointer;
                 pointer-events: auto;
                 user-select: none;
                 -webkit-user-select: none;
-                transition: transform .15s ease, box-shadow .15s ease;
+                transition: transform .15s ease, box-shadow .15s ease, background-color .15s ease;
+            }
+            .ep-fab:hover {
+                background-color: rgba(40, 58, 46, .5);
             }
             .ep-fab::before {
                 content: "";
@@ -129,7 +137,7 @@
                 transform: translateX(-50%);
                 width: calc(100% - 14px);
                 height: calc(100% - 14px);
-                border: 1px double rgba(0, 0, 0, .18);
+                border: 1px double rgba(152, 221, 152, .28);
                 filter: blur(6px);
             }
             .ep-fab::after {
@@ -143,22 +151,27 @@
             .ep-fab:active {
                 transform: translateX(-50%) scale(0.94);
                 box-shadow:
-                    inset 1.5px -1.5px 1px -1px rgba(255, 255, 255, .92),
-                    inset -1.5px 1.5px 1px -1px rgba(255, 255, 255, .9),
+                    inset 1.5px -1.5px 1px -1px rgba(255, 255, 255, .85),
+                    inset -1.5px 1.5px 1px -1px rgba(255, 255, 255, .8),
                     inset 0 0 3px rgba(15, 23, 42, .35),
-                    0 8px 16px rgba(15, 23, 42, .18);
+                    inset 0 0 12px rgba(152, 221, 152, .22),
+                    0 8px 16px rgba(15, 23, 42, .28);
             }
 
-            /* ============ 玻璃按钮 ============ */
+            /* ============ 玻璃按钮（绿色玻璃） ============ */
             .ep-glass-btn {
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
                 gap: 4px;
                 padding: 6px 12px;
-                border: 1px double rgba(255, 255, 255, 0.45);
+                border: 1px double rgba(152, 221, 152, .42);
                 border-radius: 9999px;
-                background: rgba(255, 255, 255, 0.01);
+                background-color: rgba(30, 42, 34, .32);
+                background-image: linear-gradient(180deg,
+                    rgba(152, 221, 152, .18),
+                    rgba(152, 221, 152, .06) 60%,
+                    rgba(255, 255, 255, 0) 75%);
                 color: var(--ep-btn-color, #ffffff);
                 font-size: 12px;
                 font-weight: bold;
@@ -172,12 +185,16 @@
                 backdrop-filter: blur(8px) saturate(140%);
                 -webkit-backdrop-filter: blur(8px) saturate(140%);
                 box-shadow:
-                    inset 1.5px -1.5px 1px -1px rgba(255, 255, 255, .92),
-                    inset -1.5px 1.5px 1px -1px rgba(255, 255, 255, .9),
+                    inset 1.5px -1.5px 1px -1px rgba(255, 255, 255, .82),
+                    inset -1.5px 1.5px 1px -1px rgba(255, 255, 255, .75),
                     inset 0 0 3px rgba(15, 23, 42, .30),
-                    0 6px 14px rgba(15, 23, 42, .18);
+                    inset 0 0 10px rgba(152, 221, 152, .18),
+                    0 6px 14px rgba(15, 23, 42, .20);
                 text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
-                transition: transform .15s ease, box-shadow .15s ease, background .15s ease;
+                transition: transform .15s ease, box-shadow .15s ease, background-color .15s ease;
+            }
+            .ep-glass-btn:hover {
+                background-color: rgba(40, 58, 46, .48);
             }
             .ep-glass-btn::before {
                 content: "";
@@ -189,16 +206,17 @@
                 transform: translateX(-50%);
                 width: calc(100% - 10px);
                 height: calc(100% - 10px);
-                border: 1px double rgba(0, 0, 0, .16);
+                border: 1px double rgba(152, 221, 152, .26);
                 filter: blur(5px);
             }
             .ep-glass-btn:active {
                 transform: scale(0.96);
                 box-shadow:
-                    inset 1.5px -1.5px 1px -1px rgba(255, 255, 255, .92),
-                    inset -1.5px 1.5px 1px -1px rgba(255, 255, 255, .9),
+                    inset 1.5px -1.5px 1px -1px rgba(255, 255, 255, .82),
+                    inset -1.5px 1.5px 1px -1px rgba(255, 255, 255, .75),
                     inset 0 0 3px rgba(15, 23, 42, .30),
-                    0 3px 8px rgba(15, 23, 42, .18);
+                    inset 0 0 10px rgba(152, 221, 152, .18),
+                    0 3px 8px rgba(15, 23, 42, .20);
             }
         `;
         shadowRoot.appendChild(st);
@@ -237,18 +255,21 @@
             tip.id = 'ep-tip';
             tip.style.cssText = `
                 position:fixed; bottom:140px; left:50%; transform:translateX(-50%);
-                background:rgba(255,255,255,0.01); color:#fff; padding:8px 12px; border-radius:20px;
+                background-color:rgba(30,42,34,.40);
+                background-image:linear-gradient(180deg, rgba(152,221,152,.16), rgba(152,221,152,.05) 60%, rgba(255,255,255,0) 80%);
+                color:#fff; padding:8px 12px; border-radius:20px;
                 font-size:13px; font-weight:bold;
                 box-shadow:
-                    inset 1.5px -1.5px 1px -1px rgba(255,255,255,.92),
-                    inset -1.5px 1.5px 1px -1px rgba(255,255,255,.9),
-                    inset 0 0 3px rgba(15,23,42,.28),
-                    0 10px 24px rgba(15,23,42,0.22);
+                    inset 1.5px -1.5px 1px -1px rgba(255,255,255,.82),
+                    inset -1.5px 1.5px 1px -1px rgba(255,255,255,.75),
+                    inset 0 0 3px rgba(15,23,42,.30),
+                    inset 0 0 10px rgba(152,221,152,.18),
+                    0 10px 24px rgba(15,23,42,0.24);
                 pointer-events:auto; z-index:2147483647; white-space:nowrap; max-width: 95vw;
                 display: flex; align-items: center; gap: 8px;
-                border: 1px double rgba(255,255,255,0.55);
-                backdrop-filter: blur(8px) saturate(140%);
-                -webkit-backdrop-filter: blur(8px) saturate(140%);
+                border: 1px double rgba(152,221,152,.42);
+                backdrop-filter: blur(9px) saturate(150%);
+                -webkit-backdrop-filter: blur(9px) saturate(150%);
                 text-shadow: 0 1px 3px rgba(0,0,0,0.45);
             `;
             setHTML(tip, `
@@ -408,7 +429,7 @@
         const success = () => {
             btn.textContent = '✅ 已复制';
             btn.style.setProperty('--ep-btn-color', '#ffffff');
-            btn.style.background = 'rgba(40, 167, 69, 0.55)';
+            btn.style.background = 'rgba(152, 221, 152, 0.55)';
             setTimeout(() => {
                 btn.textContent = originalText;
                 btn.style.removeProperty('--ep-btn-color');
