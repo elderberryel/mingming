@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>APNG 分解下载器</title>
+<title>APNG / WebP 分解下载器</title>
 <style>
   *{box-sizing:border-box}
   body{
@@ -65,6 +65,8 @@
   }
   .tag.tiny{color:#8fd6a0;background:#16241b;border-color:#24402e}
   .tag.def{color:#8fc6ff;background:#16223a;border-color:#26406b}
+  .tag.fmt{color:#c0a8ff;background:#1d1a2e;border-color:#352d54}
+  .tag.fmt.webp{color:#9be8c9;background:#14241f;border-color:#254438}
   .file-head .remove{padding:6px 12px;font-size:12px;line-height:1;border-radius:8px;color:#98a1b3}
   .file-head .remove:hover{color:#ff9d9d;border-color:#5a2a2a;background:#2a1a1a}
 
@@ -167,14 +169,14 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>APNG 分解下载器</h1>
-  <p class="sub">把 APNG 动画拆成独立的 PNG 帧，可点击小图预览</p>
+  <h1>APNG / WebP 分解下载器</h1>
+  <p class="sub">把 APNG / 动画 WebP 拆成独立的 PNG 帧，可点击小图预览</p>
 
   <div class="drop" id="drop">
-    <input type="file" id="file" accept="image/png,image/apng,.png,.apng" multiple hidden>
+    <input type="file" id="file" accept="image/png,image/apng,image/webp,.png,.apng,.webp" multiple hidden>
     <p class="big">🖼️</p>
-    <p>点击选择，或把 APNG 文件拖到这里（可多选）</p>
-    <p class="hint">支持 .png / .apng，可一次选中多个文件</p>
+    <p>点击选择，或把 APNG / WebP 文件拖到这里（可多选）</p>
+    <p class="hint">支持 .png / .apng / .webp，可一次选中多个文件</p>
   </div>
   <div class="actions hidden" id="globalBar">
     <span class="count" id="globalCount"></span>
@@ -197,12 +199,30 @@
 </div>
 
 <script>
- 
+
 const PNG_SIG = new Uint8Array([0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A]);
 const EMPTY = new Uint8Array(0);
 
 const u16 = (d,o) => (d[o] << 8) | d[o+1];
 const u32 = (d,o) => ((d[o] << 24) | (d[o+1] << 16) | (d[o+2] << 8) | d[o+3]) >>> 0;
+
+/* ---------- 小端序（WebP 用） ---------- */
+const le32  = (d,o) => (d[o] | (d[o+1] << 8) | (d[o+2] << 16) | (d[o+3] << 24)) >>> 0;
+const read24 = (d,o) => d[o] | (d[o+1] << 8) | (d[o+2] << 16);
+function writeLE32(buf, o, v) {
+  buf[o]   = v & 0xFF;
+  buf[o+1] = (v >>> 8) & 0xFF;
+  buf[o+2] = (v >>> 16) & 0xFF;
+  buf[o+3] = (v >>> 24) & 0xFF;
+}
+function write24(buf, o, v) {
+  buf[o]   = v & 0xFF;
+  buf[o+1] = (v >>> 8) & 0xFF;
+  buf[o+2] = (v >>> 16) & 0xFF;
+}
+function writeStr(buf, o, s) {
+  for (let i = 0; i < s.length; i++) buf[o + i] = s.charCodeAt(i);
+}
 
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256);
@@ -247,6 +267,17 @@ const pad3 = n => String(n).padStart(3, '0');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const frameName = (item, i) => `${item.baseName}_frame_${pad3(i)}.png`;
 
+/* ================= 文件类型识别 ================= */
+function detectType(bytes) {
+  if (bytes.length >= 8 &&
+      bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47) return 'png';
+  if (bytes.length >= 12 &&
+      bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+      bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return 'webp';
+  return 'unknown';
+}
+
+/* ================= PNG / APNG ================= */
 function parseChunks(bytes) {
   for (let i = 0; i < 8; i++) {
     if (bytes[i] !== PNG_SIG[i]) throw new Error('不是有效的 PNG 文件');
@@ -324,13 +355,13 @@ function parseAPNG(arrayBuffer) {
     } else if (c.type === 'IDAT') {
       if (idatInFrame0 && frames.length === 1) frames[0].parts.push(c.data);
     } else if (c.type === 'fdAT') {
-      if (cur) cur.parts.push(c.data.subarray(4)); 
+      if (cur) cur.parts.push(c.data.subarray(4));
     }
   }
 
   if (frames.length === 0) throw new Error('没有解析到任何动画帧');
 
-  return { width, height, numFrames, numPlays, ihdr, aux, frames, defaultIdat };
+  return { kind: 'apng', width, height, numFrames, numPlays, ihdr, aux, frames, defaultIdat };
 }
 
 function buildStaticPNG(ihdr, aux, idat) {
@@ -362,6 +393,148 @@ function buildFramePNG(frame, ihdr, aux) {
   return buildStaticPNG(newIhdr, aux, idat);
 }
 
+/* ================= WebP（动画） ================= */
+function parseWebP(arrayBuffer) {
+  const bytes = new Uint8Array(arrayBuffer);
+  if (bytes.length < 12) throw new Error('文件太小，不是有效的 WebP');
+
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const fourcc = o => String.fromCharCode(bytes[o], bytes[o+1], bytes[o+2], bytes[o+3]);
+
+  if (fourcc(0) !== 'RIFF' || fourcc(8) !== 'WEBP') {
+    throw new Error('不是有效的 WebP 文件');
+  }
+
+  // 遍历 RIFF 子块
+  const chunks = [];
+  let off = 12;
+  while (off + 8 <= bytes.length) {
+    const type = fourcc(off);
+    const size = dv.getUint32(off + 4, true);
+    const start = off + 8;
+    if (start + size > bytes.length) throw new Error('WebP 数据不完整或已损坏');
+    chunks.push({ type, data: bytes.subarray(start, start + size) });
+    off = start + size + (size & 1);   // 奇数长度要补齐 1 字节
+  }
+
+  const anmfList = chunks.filter(c => c.type === 'ANMF');
+  if (!anmfList.length) throw new Error('这不是动画 WebP（没有找到 ANMF 动画帧）');
+
+  const vp8x = chunks.find(c => c.type === 'VP8X');
+  const anim = chunks.find(c => c.type === 'ANIM');
+
+  let width = 0, height = 0, numPlays = 0;
+  if (vp8x && vp8x.data.length >= 10) {
+    width  = read24(vp8x.data, 4) + 1;
+    height = read24(vp8x.data, 7) + 1;
+  }
+  if (anim && anim.data.length >= 6) {
+    numPlays = anim.data[4] | (anim.data[5] << 8);
+  }
+
+  const frames = [];
+  for (let i = 0; i < anmfList.length; i++) {
+    const d = anmfList[i].data;
+    if (d.length < 16) continue;
+
+    const x   = read24(d, 0) * 2;          // 帧偏移以 2 像素为单位
+    const y   = read24(d, 3) * 2;
+    const w   = read24(d, 6) + 1;
+    const h   = read24(d, 9) + 1;
+    const dur = read24(d, 12);             // 毫秒
+    const flags = d[15];
+
+    // WebP: bit1 = 混合方式(0 不混合/覆盖, 1 混合)，bit0 = 处置方式(0 不处置, 1 清成背景)
+    // 与 APNG 的 blend(0=SOURCE,1=OVER) / dispose(0=NONE,1=BACKGROUND) 语义一致
+    const blend   = (flags >> 1) & 1;
+    const dispose = flags & 1;
+
+    // 帧子块：可选 ALPH + (VP8 | VP8L)
+    const parts = [];
+    let p = 16;
+    while (p + 8 <= d.length) {
+      const t = String.fromCharCode(d[p], d[p+1], d[p+2], d[p+3]);
+      const sz = le32(d, p + 4);
+      const st = p + 8;
+      if (st + sz > d.length) break;
+      parts.push({ type: t, data: d.subarray(st, st + sz) });
+      p = st + sz + (sz & 1);
+    }
+
+    frames.push({
+      fctl: {
+        seq: i,
+        width: w, height: h, x, y,
+        delayNum: dur, delayDen: 1000,
+        dispose, blend
+      },
+      parts
+    });
+  }
+
+  if (!frames.length) throw new Error('没有解析到任何动画帧');
+
+  if (!width || !height) {
+    for (const f of frames) {
+      width  = Math.max(width,  f.fctl.x + f.fctl.width);
+      height = Math.max(height, f.fctl.y + f.fctl.height);
+    }
+  }
+
+  return {
+    kind: 'webp',
+    width, height,
+    numFrames: frames.length,
+    numPlays,
+    frames,
+    defaultIdat: null,
+    ihdr: null,
+    aux: []
+  };
+}
+
+/* 把 ANMF 里的帧子块重新封装成一个独立的、可直接解码的 WebP 文件 */
+function buildFrameWebP(parts, w, h) {
+  const alpha = parts.find(p => p.type === 'ALPH');
+  const img   = parts.find(p => p.type === 'VP8 ' || p.type === 'VP8L');
+  if (!img) throw new Error('帧图像数据缺失');
+
+  const chunks = [];
+  if (alpha) {
+    // 带 alpha 的有损帧：必须使用扩展格式 VP8X + ALPH + VP8
+    const head = new Uint8Array(10);
+    head[0] = 0x10;                 // Alpha 标志位
+    write24(head, 4, w - 1);
+    write24(head, 7, h - 1);
+    chunks.push({ type: 'VP8X', data: head });
+    chunks.push(alpha);
+    chunks.push(img);
+  } else {
+    // 纯 VP8 或 VP8L：直接用简单格式即可
+    chunks.push(img);
+  }
+
+  let payload = 0;
+  for (const c of chunks) payload += 8 + c.data.length + (c.data.length & 1);
+
+  const total = 12 + payload;
+  const out = new Uint8Array(total);
+  writeStr(out, 0, 'RIFF');
+  writeLE32(out, 4, total - 8);
+  writeStr(out, 8, 'WEBP');
+
+  let off = 12;
+  for (const c of chunks) {
+    writeStr(out, off, c.type);
+    writeLE32(out, off + 4, c.data.length);
+    out.set(c.data, off + 8);
+    off += 8 + c.data.length;
+    if (c.data.length & 1) { out[off] = 0; off++; }
+  }
+  return out;
+}
+
+/* ================= ZIP ================= */
 function buildZip(files) {
   const enc = new TextEncoder();
   const localParts = [];
@@ -434,6 +607,7 @@ function buildZip(files) {
   return new Blob([...localParts, ...centralParts, end], { type: 'application/zip' });
 }
 
+/* ================= 合成 ================= */
 function loadImage(blob) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(blob);
@@ -461,6 +635,7 @@ async function compositeFrames(state) {
 
     if (prevRect) {
       if (prevDispose === 1) {
+        // 背景：清成透明（APNG BACKGROUND / WebP dispose-to-background）
         ctx.clearRect(prevRect.x, prevRect.y, prevRect.w, prevRect.h);
       } else if (prevDispose === 2 && snapshot) {
         ctx.putImageData(snapshot, 0, 0);
@@ -493,9 +668,9 @@ function saveBlob(blob, name) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 8000);
 }
-const items = [];          
+const items = [];
 let uid = 0;
-let showDefaults = false;   
+let showDefaults = false;
 const dropEl      = document.getElementById('drop');
 const fileEl      = document.getElementById('file');
 const listEl      = document.getElementById('list');
@@ -507,7 +682,7 @@ const btnToggleDefault = document.getElementById('btnToggleDefault');
 
 const DISPOSE_NAME = { 0: 'NONE', 1: 'BACKGROUND', 2: 'PREVIOUS' };
 const BLEND_NAME   = { 0: 'SOURCE', 1: 'OVER' };
- 
+
 dropEl.addEventListener('click', () => fileEl.click());
 
 fileEl.addEventListener('change', e => {
@@ -538,7 +713,6 @@ btnToggleDefault.addEventListener('click', () => {
     const list = buildGlobalFrameList();
     let pos = -1;
     if (cur.isDefault) {
-      // 之前在看默认图：显示时保留，隐藏时跳到该文件的第一帧
       pos = showDefaults
         ? list.findIndex(e => e.item === cur.item && e.index === -1)
         : list.findIndex(e => e.item === cur.item && e.index === 0);
@@ -563,7 +737,6 @@ let lbCtx = null;   // { list: [{item, index, isDefault}...], pos }
 function buildGlobalFrameList() {
   const list = [];
   for (const it of items) {
-    // 只有默认图处于“显示”状态时才加入预览序列
     if (it.defaultUrl && showDefaults) list.push({ item: it, index: -1, isDefault: true });
     for (let i = 0; i < it.frames.length; i++) list.push({ item: it, index: i, isDefault: false });
   }
@@ -574,7 +747,6 @@ function openLightbox(item, index) {
   const list = buildGlobalFrameList();
   let pos = list.findIndex(e => e.item === item && e.index === index);
   if (pos === -1) {
-    // 请求的是被隐藏的默认图 → 退回到该文件第一帧
     pos = list.findIndex(e => e.item === item && e.index === 0);
   }
   if (pos === -1) return;
@@ -633,7 +805,6 @@ lbClose.addEventListener('click', closeLightbox);
 lbPrev.addEventListener('click', () => stepLightbox(-1));
 lbNext.addEventListener('click', () => stepLightbox(1));
 
-// 点击遮罩（图片外的区域）关闭
 lbEl.addEventListener('click', e => {
   if (e.target === lbEl) closeLightbox();
 });
@@ -645,29 +816,34 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'ArrowRight') { e.preventDefault(); stepLightbox(1); }
 });
 
+/* ================= 文件处理 ================= */
 async function handleFiles(fileList) {
   const arr = Array.from(fileList || []);
   if (!arr.length) return;
-  let ok = 0;
   const failed = [];
   for (const file of arr) {
     try {
       const item = await buildItem(file);
       items.push(item);
       renderItem(item);
-      ok++;
     } catch (err) {
       console.error(err);
-      failed.push(file.name);
+      failed.push(`${file.name}：${err.message}`);
     }
   }
   updateGlobal();
-  if (failed.length && !ok) alert('解析失败：' + failed.join('、'));
+  if (failed.length) alert('以下文件解析失败：\n' + failed.join('\n'));
 }
 
 async function buildItem(file) {
   const buf = await file.arrayBuffer();
-  const state = parseAPNG(buf);
+  const bytes = new Uint8Array(buf);
+  const kind = detectType(bytes);
+
+  let state;
+  if (kind === 'webp')      state = parseWebP(buf);
+  else if (kind === 'png')  state = parseAPNG(buf);
+  else throw new Error('不是有效的 PNG / APNG / WebP 文件');
 
   const kept = state.frames.filter(f => !(f.fctl.width === 1 && f.fctl.height === 1));
   if (kept.length) {
@@ -676,15 +852,21 @@ async function buildItem(file) {
   } else {
     state.tinyDropped = 0;
   }
+
   state.id       = ++uid;
   state.fileName = file.name;
-  state.baseName = file.name.replace(/\.(png|apng)$/i, '') || 'frame';
+  state.baseName = file.name.replace(/\.(png|apng|webp)$/i, '') || 'frame';
   state.compositeCache = null;
 
   state.frames.forEach(f => {
-    f.bytes = buildFramePNG(f, state.ihdr, state.aux);
-    f.blob  = new Blob([f.bytes], { type: 'image/png' });
-    f.url   = URL.createObjectURL(f.blob);
+    if (state.kind === 'webp') {
+      f.bytes = buildFrameWebP(f.parts, f.fctl.width, f.fctl.height);
+      f.blob  = new Blob([f.bytes], { type: 'image/webp' });
+    } else {
+      f.bytes = buildFramePNG(f, state.ihdr, state.aux);
+      f.blob  = new Blob([f.bytes], { type: 'image/png' });
+    }
+    f.url = URL.createObjectURL(f.blob);
   });
 
   if (state.defaultIdat) {
@@ -697,7 +879,8 @@ async function buildItem(file) {
   }
 
   return state;
-}   
+}
+
 function renderItem(item) {
   const card = document.createElement('section');
   card.className = 'file-card';
@@ -710,17 +893,21 @@ function renderItem(item) {
   const defTag = item.defaultUrl
     ? `<span class="tag def">含默认图</span>`
     : '';
+  const fmtTag = item.kind === 'webp'
+    ? `<span class="tag fmt webp">WebP</span>`
+    : `<span class="tag fmt">APNG</span>`;
 
   const head = document.createElement('div');
   head.className = 'file-head';
   head.innerHTML =
     `<h2 title="${esc(item.fileName)}">${esc(item.fileName)}</h2>` +
+    fmtTag +
     `<span class="tag">${item.width} × ${item.height}</span>` +
     `<span class="tag">${item.frames.length} 帧${declared}</span>` +
     tinyTag + defTag +
     `<button class="remove" title="移除该文件">✕ 移除</button>`;
 
-  // —— 默认图区域 ——
+  // —— 默认图区域（仅 APNG 可能有） ——
   let defaultBox = null;
   if (item.defaultUrl) {
     defaultBox = document.createElement('div');
@@ -779,7 +966,7 @@ function renderItem(item) {
   head.querySelector('.remove').addEventListener('click', () => removeItem(item));
   item.el.zip.addEventListener('click', () => downloadZip(item));
   item.el.each.addEventListener('click', () => downloadEach(item));
-  // 默认图事件
+
   if (defaultBox) {
     const thumb = defaultBox.querySelector('.di-thumb');
     const btn   = defaultBox.querySelector('.dl-default');
@@ -793,12 +980,20 @@ function renderItem(item) {
     });
   }
 
+  // 下载单帧（统一输出合成后的完整画面，PNG）
   grid.querySelectorAll('button.dl').forEach(btn => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       const i = +btn.dataset.i;
-      saveBlob(item.frames[i].blob, frameName(item, i));
+      try {
+        const blobs = await getOutputs(item);
+        saveBlob(blobs[i], frameName(item, i));
+      } catch (e) {
+        console.error(e);
+        alert('下载失败：' + e.message);
+      }
     });
   });
+
   // 点击小图 → 查看大图
   grid.querySelectorAll('.thumb img').forEach(img => {
     const i = +img.dataset.i;
@@ -811,11 +1006,12 @@ function renderItem(item) {
       }
     });
   });
-}   
+}
+
 function removeItem(item) {
   const idx = items.indexOf(item);
   if (idx === -1) return;
-  if (lbCtx && lbCtx.list.some(e => e.item === item)) closeLightbox();   
+  if (lbCtx && lbCtx.list.some(e => e.item === item)) closeLightbox();
   items.splice(idx, 1);
   item.frames.forEach(f => URL.revokeObjectURL(f.url));
   if (item.defaultUrl) URL.revokeObjectURL(item.defaultUrl);
@@ -923,7 +1119,7 @@ btnZipAll.addEventListener('click', async () => {
         });
       }
     }
-    saveBlob(buildZip(files), `apng_frames_${items.length}files.zip`);
+    saveBlob(buildZip(files), `apng_webp_frames_${items.length}files.zip`);
   } catch (e) {
     console.error(e);
     alert('打包失败：' + e.message);
